@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <title>Visites vocales Odoo - Prototype</title>
+  <style>
+    body { font-family: Arial, sans-serif; padding: 20px; }
+    .log { border: 1px solid #ccc; padding: 10px; height: 200px; overflow-y: auto; }
+    .status { margin: 10px 0; font-weight: bold; }
+    button { padding: 10px 15px; margin-right: 10px; }
+    .item { margin-top: 10px; padding: 10px; border: 1px solid #ddd; }
+  </style>
+</head>
+<body>
+  <h1>Prototype visites vocales</h1>
+
+  <div class="status" id="status">Statut : en attente</div>
+  <button id="startBtn">Démarrer l'écoute</button>
+  <button id="stopBtn" disabled>Arrêter l'écoute</button>
+
+  <div class="item">
+    <div><strong>Visite en cours :</strong> <span id="visiteId">V-001</span></div>
+    <div><strong>Item courant :</strong> <span id="itemId">non défini</span></div>
+    <div><strong>Résultat :</strong> <span id="resultat"></span></div>
+    <div><strong>Commentaire :</strong> <span id="commentaire"></span></div>
+  </div>
+
+  <h3>Log</h3>
+  <div class="log" id="log"></div>
+
+  <script>
+    // --- Vérification API ---
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      alert("La reconnaissance vocale n'est pas supportée sur ce navigateur.");
+    }
+
+    const recognition = new SpeechRecognition();
+    recognition.lang = 'fr-FR';
+    recognition.continuous = true;
+    recognition.interimResults = false;
+
+    let listening = false;
+    let currentItem = null;
+    let currentResultat = '';
+    let currentCommentaire = '';
+
+    const statusEl = document.getElementById('status');
+    const logEl = document.getElementById('log');
+    const itemIdEl = document.getElementById('itemId');
+    const resEl = document.getElementById('resultat');
+    const comEl = document.getElementById('commentaire');
+    const startBtn = document.getElementById('startBtn');
+    const stopBtn = document.getElementById('stopBtn');
+
+    function log(msg) {
+      const p = document.createElement('div');
+      p.textContent = msg;
+      logEl.appendChild(p);
+      logEl.scrollTop = logEl.scrollHeight;
+      console.log(msg);
+    }
+
+    function speak(text) {
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'fr-FR';
+      window.speechSynthesis.speak(utter);
+    }
+
+    function setItem(num) {
+      currentItem = num;
+      itemIdEl.textContent = num;
+      currentResultat = '';
+      currentCommentaire = '';
+      resEl.textContent = '';
+      comEl.textContent = '';
+      log(`Item ${num} sélectionné.`);
+      speak(`Item ${num} sélectionné.`);
+      // Ici tu appelleras l'API Odoo pour charger les données de l'item
+    }
+
+    function saveCurrentItem() {
+      if (!currentItem) {
+        speak("Aucun item sélectionné.");
+        return;
+      }
+      log(`Enregistrement item ${currentItem} : résultat="${currentResultat}", commentaire="${currentCommentaire}"`);
+      speak(`Item ${currentItem} enregistré.`);
+      // Ici tu appelleras l'API Odoo pour sauvegarder les données
+    }
+
+    function nextItem() {
+      if (!currentItem) {
+        speak("Aucun item courant.");
+        return;
+      }
+      const next = parseInt(currentItem, 10) + 1;
+      setItem(next);
+    }
+
+    function reread() {
+      if (!currentItem) {
+        speak("Aucun item sélectionné.");
+        return;
+      }
+      const txt = `Item ${currentItem}. Résultat : ${currentResultat || "non renseigné"}. Commentaire : ${currentCommentaire || "non renseigné"}.`;
+      log(`Lecture : ${txt}`);
+      speak(txt);
+    }
+
+    function finalizeVisit() {
+      speak("Visite terminée. Les données seront envoyées à Odoo.");
+      log("Visite terminée. Appel API Odoo pour finaliser.");
+      // Ici tu appelleras l'API Odoo pour lancer l'action serveur de finalisation
+    }
+
+    // --- Parsing des commandes vocales ---
+    function handleCommand(text) {
+      const t = text.toLowerCase().trim();
+      log(`Reconnu : "${t}"`);
+
+      // Commande : "item 42"
+      let m = t.match(/item\s+(\d+)/);
+      if (m) {
+        setItem(m[1]);
+        return;
+      }
+
+      // Commande : "résultat : ..."
+      m = t.match(/résultat\s*[:\-]\s*(.*)/);
+      if (m) {
+        currentResultat = m[1];
+        resEl.textContent = currentResultat;
+        log(`Résultat mis à jour : ${currentResultat}`);
+        speak("Résultat enregistré.");
+        return;
+      }
+
+      // Commande : "commentaire : ..."
+      m = t.match(/commentaire\s*[:\-]\s*(.*)/);
+      if (m) {
+        currentCommentaire = m[1];
+        comEl.textContent = currentCommentaire;
+        log(`Commentaire mis à jour : ${currentCommentaire}`);
+        speak("Commentaire enregistré.");
+        return;
+      }
+
+      // Commande : "enregistrer"
+      if (t.includes("enregistrer")) {
+        saveCurrentItem();
+        return;
+      }
+
+      // Commande : "suivant"
+      if (t.includes("suivant")) {
+        saveCurrentItem();
+        nextItem();
+        return;
+      }
+
+      // Commande : "relis" ou "relire"
+      if (t.includes("relis") || t.includes("relire")) {
+        reread();
+        return;
+      }
+
+      // Commande : "terminer la visite"
+      if (t.includes("terminer la visite") || t.includes("fin de visite")) {
+        finalizeVisit();
+        return;
+      }
+
+      // Sinon : texte libre (tu peux décider de le mapper par défaut)
+      log("Commande non reconnue comme instruction. Ignorée.");
+    }
+
+    recognition.onresult = (event) => {
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        if (event.results[i].isFinal) {
+          const transcript = event.results[i][0].transcript;
+          handleCommand(transcript);
+        }
+      }
+    };
+
+    recognition.onstart = () => {
+      listening = true;
+      statusEl.textContent = "Statut : écoute en cours…";
+      startBtn.disabled = true;
+      stopBtn.disabled = false;
+      log("Écoute démarrée.");
+      speak("Écoute démarrée. Dites par exemple : Item 1.");
+    };
+
+    recognition.onend = () => {
+      listening = false;
+      statusEl.textContent = "Statut : en pause";
+      startBtn.disabled = false;
+      stopBtn.disabled = true;
+      log("Écoute arrêtée.");
+    };
+
+    recognition.onerror = (event) => {
+      log("Erreur reconnaissance : " + event.error);
+    };
+
+    startBtn.onclick = () => {
+      recognition.start();
+    };
+
+    stopBtn.onclick = () => {
+      recognition.stop();
+    };
+  </script>
+</body>
+</html>
